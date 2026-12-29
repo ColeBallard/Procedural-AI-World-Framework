@@ -189,6 +189,8 @@ heroku stack:set heroku-26
 
 The root `package.json` pins Node 22 and runs `heroku-postbuild` (`cd frontend && npm ci --include=dev && npm run build`). `--include=dev` is required because Heroku sets `NODE_ENV=production` during the Node.js build, which would otherwise skip `typescript` and `vite`. FastAPI then serves `frontend/dist`. Attach JawsDB MySQL; `JAWSDB_URL` is enough for the release-phase `python -m scripts.app_setup` and the web dyno. Set `SECRET_KEY` (and `SESSION_COOKIE_SECURE=1` behind HTTPS).
 
+Pushes to `main` deploy to the Heroku app `procedural-game-narrative-gen` after the CI workflow (frontend and backend) succeeds. The **Deploy to Heroku** workflow can also be started manually on `main`. Pull requests are not deployed. Heroku git history has diverged, so the workflow uploads a source archive of the commit through the Platform API builds endpoint (`source_blob` version is the commit SHA) and waits for the build and release, including the release phase. Store the Heroku API key in the repository secret `HEROKU_API_KEY`.
+
 ## Tests
 
 The default suite uses in-memory SQLite and does not need MySQL, dummy `DB_*` values, or API keys. MySQL signed-to-unsigned migration tests run when `MYSQL_TEST_URL` points at a disposable MySQL database:
