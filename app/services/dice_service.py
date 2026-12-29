@@ -192,7 +192,12 @@ def saving_throw(character, ability, dc, *, proficient=False, rng=None,
 
 
 def format_check(result):
-    """One-line transcript line summarising a ``CheckResult``."""
+    """One-line transcript line summarising a ``CheckResult``.
+
+    Kept for internal logs and tests. Player-facing turns no longer
+    persist this breakdown; old saved dice rows are rewritten by
+    ``format_legacy_outcome`` when the transcript is loaded.
+    """
     bits = [f"d20={result.raw_d20}"]
     if result.ability_modifier:
         bits.append(f"{result.ability[:3].upper()} {_fmt_mod(result.ability_modifier)}")
@@ -207,6 +212,40 @@ def format_check(result):
         verdict = 'CRITICAL FAILURE'
     return (f"[{result.ability.title()} check vs DC {result.dc}] "
             f"{' + '.join(bits)} = {result.total} -> {verdict}")
+
+
+def format_legacy_outcome(meta=None, text=''):
+    """Player-facing rewrite of a previously recorded dice transcript line.
+
+    Old saves still contain ``kind='dice'`` rows with roll breakdowns.
+    Loading those rows must not crash, and the rewritten line must not
+    show a die face, total, or difficulty class.
+    """
+    success = None
+    critical_success = False
+    critical_failure = False
+    if isinstance(meta, dict):
+        if 'success' in meta:
+            success = bool(meta.get('success'))
+        critical_success = bool(meta.get('critical_success'))
+        critical_failure = bool(meta.get('critical_failure'))
+    if success is None and text:
+        upper = str(text).upper()
+        if 'CRITICAL FAILURE' in upper or 'FAILURE' in upper:
+            success = False
+            critical_failure = 'CRITICAL FAILURE' in upper
+        elif 'CRITICAL SUCCESS' in upper or 'SUCCESS' in upper:
+            success = True
+            critical_success = 'CRITICAL SUCCESS' in upper
+    if success is True:
+        if critical_success:
+            return 'The attempt succeeded especially well.'
+        return 'The attempt succeeded.'
+    if success is False:
+        if critical_failure:
+            return 'The attempt failed badly.'
+        return 'The attempt failed.'
+    return 'The attempt was resolved.'
 
 
 def _fmt_mod(n):

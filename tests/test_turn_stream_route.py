@@ -112,7 +112,9 @@ def test_turn_stream_emits_progress_and_complete_payload(
 
     assert error_events == []
     assert len(progress_events) >= 1
-    assert any('Arbiter' in (e.get('message') or '') for e in progress_events)
+    assert any('Weighing' in (e.get('message') or '') for e in progress_events)
+    assert not any('dice' in (e.get('message') or '').lower() for e in progress_events)
+    assert not any('Arbiter' in (e.get('message') or '') for e in progress_events)
     assert len(complete_events) == 1
     payload = complete_events[0]
     assert payload['success'] is True

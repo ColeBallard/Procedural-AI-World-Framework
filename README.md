@@ -11,7 +11,7 @@ This is a hobby open-source project. Clone it, run it locally, and send a pull r
 - **Accounts**: sign up, sign in, stay signed in, and keep each player's worlds private. Optional Google sign-in can be enabled with OAuth credentials
 - **Bring your own AI**: per-user provider, base URL, model tiers, and API key
 - **Procedural world building**: the configured model generates locations, geography, NPCs, items, skills, statuses, quests, and relationships for a new seed
-- **Arbiter + dice**: before narration, the Arbiter rules whether an action needs a check, then a D&D-flavoured dice engine resolves it
+- **Hidden outcome resolution**: before narration, the Arbiter rules whether an action is uncertain, then stats and internal randomness decide success or failure
 - **Turn loop**: free-form actions, transcript history, suggestions, and an in-world clock
 - **Scenarios**: structured battle, dialogue, and trade encounters that temporarily replace the free-form turn loop
 - **LLM-coached battle tactics**: combat can propose attack / defend / flee lines and adjudicate the player's declared move

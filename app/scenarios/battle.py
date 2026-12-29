@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.orm import Character, CharacterItem
 from app.prompt_templates import SCENARIO_PROMPTS
 from app.services import transcript_service
-from app.services.dice_service import format_check, perform_check
+from app.services.dice_service import perform_check
 
 from .base import (
     KIND_BATTLE, ScenarioHandler, add_participant, load_state,
@@ -212,17 +212,20 @@ class BattleHandler(ScenarioHandler):
 
         # 1) Player acts.
         if adjudication is not None:
+            check_rng = None
+            try:
+                from app.webctx import current_app
+                check_rng = current_app.config.get('CHECK_RNG')
+            except Exception:
+                check_rng = None
             check_result = perform_check(
                 player, adjudication.ability, adjudication.dc,
                 proficient=adjudication.proficient,
                 advantage=adjudication.advantage,
                 disadvantage=adjudication.disadvantage,
+                rng=check_rng,
                 description=player_text,
             )
-            check_entry = self._log_check_to_transcript(
-                session_factory, scenario, check_result, current_turn)
-            if check_entry is not None:
-                entries.append(check_entry)
             self._apply_verb(
                 state, actor=player, target=opp, verb=verb,
                 flavour=(adjudication.flavour if check_result.success
@@ -589,23 +592,6 @@ class BattleHandler(ScenarioHandler):
                 max_attempts=2, temperature=0.4)
         except Exception:
             return None
-
-    def _log_check_to_transcript(self, session_factory, scenario, result,
-                                 current_turn):
-        """Persist the dice breakdown for the player's adjudicated action."""
-        line = format_check(result)
-        entry = transcript_service.add_entry(
-            session_factory, scenario.seed_id,
-            transcript_service.KIND_DICE, line,
-            turn=current_turn, speaker='Arbiter',
-            meta={'scenario_kind': self.kind, 'scenario_id': scenario.id,
-                  **result.to_meta()},
-        )
-        if entry is None:
-            return None
-        return {'id': entry.id, 'kind': transcript_service.KIND_DICE,
-                'speaker': 'Arbiter', 'text': line}
-
 
 handler = BattleHandler()
 

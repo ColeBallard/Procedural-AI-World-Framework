@@ -581,3 +581,93 @@ def test_turn_endpoint_drives_real_llm(grok_api_key, grok_model):
     assert isinstance(body['narration'], str) and len(body['narration']) > 0
     assert isinstance(body['suggestions'], list)
     assert body['turn'] == 2
+
+
+class _FixedRNG:
+    def __init__(self, value):
+        self.value = value
+
+    def randint(self, lo, hi):
+        return self.value
+
+
+def _uncertain_ruling():
+    return ActionAdjudicationOut(
+        requires_check=True, ability='strength', dc=15,
+        proficient=False, advantage=False, disadvantage=False,
+        time_cost_minutes=5, reason='The beam is heavy and poorly balanced.',
+    )
+
+
+@patch('app.routes._make_gpt_service')
+def test_uncertain_turn_hides_dice_and_can_succeed(mock_make, app, client, session_factory):
+    _seed_ready_world(session_factory)
+    app.config['CHECK_RNG'] = _FixedRNG(20)
+
+    svc = _fake_gpt_service(
+        narration='You heave the beam aside.',
+        ruling=_uncertain_ruling(),
+    )
+    original = svc.get_structured.side_effect
+    prompts = []
+
+    def _capture(prompt, schema, *args, **kwargs):
+        prompts.append(prompt)
+        return original(prompt, schema, *args, **kwargs)
+
+    svc.get_structured.side_effect = _capture
+    mock_make.return_value = svc
+
+    response = client.post('/api/seed/1/turn',
+                           data=json.dumps({'action': 'Lift the fallen beam'}),
+                           content_type='application/json')
+    assert response.status_code == 200
+    body = response.get_json()
+    kinds = [e['kind'] for e in body.get('entries') or []]
+    texts = ' '.join(e.get('text') or '' for e in body.get('entries') or [])
+    assert 'dice' not in kinds
+    assert 'arbiter' not in kinds
+    assert 'd20' not in texts.lower()
+    assert 'DC' not in texts
+    prompt = '\n'.join(prompts)
+    assert 'SUCCESS' in prompt
+    assert 'd20:' not in prompt
+    assert 'DC:' not in prompt
+
+    s = session_factory()
+    rows = s.query(TranscriptEntry).order_by(TranscriptEntry.id).all()
+    s.close()
+    assert transcript_service.KIND_DICE not in [r.kind for r in rows]
+    assert transcript_service.KIND_ARBITER not in [r.kind for r in rows]
+
+
+@patch('app.routes._make_gpt_service')
+def test_uncertain_turn_hides_dice_and_can_fail(mock_make, app, client, session_factory):
+    _seed_ready_world(session_factory)
+    app.config['CHECK_RNG'] = _FixedRNG(1)
+
+    svc = _fake_gpt_service(
+        narration='The beam slips and you stumble back.',
+        ruling=_uncertain_ruling(),
+    )
+    original = svc.get_structured.side_effect
+    prompts = []
+
+    def _capture(prompt, schema, *args, **kwargs):
+        prompts.append(prompt)
+        return original(prompt, schema, *args, **kwargs)
+
+    svc.get_structured.side_effect = _capture
+    mock_make.return_value = svc
+
+    response = client.post('/api/seed/1/turn',
+                           data=json.dumps({'action': 'Lift the fallen beam'}),
+                           content_type='application/json')
+    assert response.status_code == 200
+    prompt = '\n'.join(prompts)
+    assert 'FAILURE' in prompt
+    assert 'd20:' not in prompt
+    body = response.get_json()
+    kinds = [e['kind'] for e in body.get('entries') or []]
+    assert 'dice' not in kinds
+    assert 'arbiter' not in kinds

@@ -105,6 +105,37 @@ def test_get_world_includes_transcript(factory):
     assert payload['transcript'][1]['kind'] == 'narration'
 
 
+def test_legacy_dice_entries_load_without_roll_breakdown(factory):
+    transcript_service.add_entry(
+        factory, 1, transcript_service.KIND_DICE,
+        '[Strength check vs DC 15] d20=18 + STR +3 = 21 -> SUCCESS',
+        speaker='Arbiter',
+        meta={'kind': 'dice_check', 'd20': 18, 'dc': 15, 'total': 21,
+              'success': True, 'ability': 'strength'},
+    )
+    transcript_service.add_entry(
+        factory, 1, transcript_service.KIND_ARBITER,
+        'A quick Wisdom (Perception) check to spot the tripwire.',
+        speaker='Arbiter',
+        meta={'dc': 15, 'ability': 'wisdom'},
+    )
+
+    s = factory()
+    out = transcript_service.list_for_seed(s, 1)
+    s.close()
+
+    assert len(out) == 2
+    assert out[0]['kind'] == 'dice'
+    assert out[0]['text'] == 'The attempt succeeded.'
+    assert 'd20' not in out[0]['text']
+    assert 'DC' not in out[0]['text']
+    assert out[0]['meta'] == {'kind': 'legacy_outcome', 'success': True}
+    assert out[1]['kind'] == 'arbiter'
+    assert out[1]['text'] == 'The situation called for a careful attempt.'
+    assert 'DC' not in out[1]['text']
+    assert 'check' not in out[1]['text'].lower()
+
+
 @patch('app.routes.make_openai_client')
 @patch('app.routes.WorldBuilder')
 def test_stream_persists_progress_messages(mock_wb_cls, mock_openai_cls, factory):
