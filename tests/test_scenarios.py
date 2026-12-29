@@ -113,6 +113,125 @@ def test_dialogue_leave_resolves_scenario(db_session, seed_with_party, session_f
     assert active_scenario_for(db_session, 1) is None
 
 
+@pytest.fixture
+def party_with_gift(db_session, seed_with_party):
+    """Player carries a single gift item the dialogue handler can transfer."""
+    charm = Item(name='Charm', description='A carved token', type='misc',
+                 value=3.0, weight=0.1)
+    db_session.add(charm)
+    db_session.commit()
+    player_charm = CharacterItem(
+        seed_id=1, character_id=seed_with_party['mc'].id, item_id=charm.id,
+        quantity=1, condition=1.0,
+    )
+    db_session.add(player_charm)
+    db_session.commit()
+    return {**seed_with_party, 'charm': charm, 'player_charm': player_charm}
+
+
+def test_dialogue_gift_transfers_item_to_npc(
+        db_session, party_with_gift, session_factory):
+    h = get_handler(KIND_DIALOGUE)
+    sc = h.start(db_session, 1, _trigger(KIND_DIALOGUE, ['Marek']))
+    body, status = h.apply_action(
+        db_session, sc,
+        {'verb': 'gift', 'item_id': party_with_gift['player_charm'].id},
+        session_factory=session_factory, current_turn=1,
+    )
+    assert status == 200
+    assert body['resolved'] is False
+    gifted = (db_session.query(CharacterItem)
+              .filter(CharacterItem.id == party_with_gift['player_charm'].id)
+              .first())
+    assert gifted is not None
+    assert gifted.character_id == party_with_gift['npc'].id
+    player_left = (db_session.query(CharacterItem)
+                   .filter(CharacterItem.character_id == party_with_gift['mc'].id)
+                   .all())
+    assert player_left == []
+
+
+def test_dialogue_gift_of_stack_transfers_one_unit(
+        db_session, party_with_gift, session_factory):
+    party_with_gift['player_charm'].quantity = 3
+    db_session.commit()
+    h = get_handler(KIND_DIALOGUE)
+    sc = h.start(db_session, 1, _trigger(KIND_DIALOGUE, ['Marek']))
+    body, status = h.apply_action(
+        db_session, sc,
+        {'verb': 'gift', 'item_id': party_with_gift['player_charm'].id},
+        session_factory=session_factory, current_turn=1,
+    )
+    assert status == 200
+    db_session.refresh(party_with_gift['player_charm'])
+    assert party_with_gift['player_charm'].character_id == party_with_gift['mc'].id
+    assert party_with_gift['player_charm'].quantity == 2
+    npc_gift = (db_session.query(CharacterItem)
+                .filter(CharacterItem.character_id == party_with_gift['npc'].id,
+                        CharacterItem.item_id == party_with_gift['charm'].id)
+                .first())
+    assert npc_gift is not None
+    assert npc_gift.quantity == 1
+
+
+def test_dialogue_gift_requires_item_id(db_session, party_with_gift, session_factory):
+    h = get_handler(KIND_DIALOGUE)
+    sc = h.start(db_session, 1, _trigger(KIND_DIALOGUE, ['Marek']))
+    body, status = h.apply_action(
+        db_session, sc, {'verb': 'gift', 'text': 'For you.'},
+        session_factory=session_factory, current_turn=1,
+    )
+    assert status == 400
+    assert 'item' in body['error'].lower()
+    still_held = (db_session.query(CharacterItem)
+                  .filter(CharacterItem.id == party_with_gift['player_charm'].id)
+                  .first())
+    assert still_held.character_id == party_with_gift['mc'].id
+
+
+def test_dialogue_gift_rejects_item_player_does_not_hold(
+        db_session, party_with_gift, session_factory):
+    h = get_handler(KIND_DIALOGUE)
+    sc = h.start(db_session, 1, _trigger(KIND_DIALOGUE, ['Marek']))
+    npc_trinket = CharacterItem(
+        seed_id=1, character_id=party_with_gift['npc'].id,
+        item_id=party_with_gift['charm'].id, quantity=1, condition=1.0,
+    )
+    db_session.add(npc_trinket)
+    db_session.commit()
+    body, status = h.apply_action(
+        db_session, sc, {'verb': 'gift', 'item_id': npc_trinket.id},
+        session_factory=session_factory, current_turn=1,
+    )
+    assert status == 400
+    assert "don't carry" in body['error'].lower()
+    db_session.refresh(npc_trinket)
+    assert npc_trinket.character_id == party_with_gift['npc'].id
+
+
+def test_dialogue_gift_applies_relationship_bias(
+        db_session, party_with_gift, session_factory):
+    h = get_handler(KIND_DIALOGUE)
+    sc = h.start(db_session, 1, _trigger(KIND_DIALOGUE, ['Marek']))
+    body, status = h.apply_action(
+        db_session, sc,
+        {'verb': 'gift', 'item_id': party_with_gift['player_charm'].id,
+         'text': 'Please take this.'},
+        session_factory=session_factory, current_turn=1,
+    )
+    assert status == 200
+    rel = (db_session.query(CharacterRelationship)
+           .filter(CharacterRelationship.character_id == party_with_gift['npc'].id,
+                   CharacterRelationship.related_character_id == party_with_gift['mc'].id)
+           .first())
+    assert rel is not None
+    # Gift bias: familiarity +1, trust +1, attraction +1 (defaults 1 / 5 / 5).
+    assert rel.familiarity == 1 + 1
+    assert rel.trust == 5 + 1
+    assert rel.attraction == 5 + 1
+    assert body['deltas']['trust'] == 1
+
+
 # --- Battle -----------------------------------------------------------------
 
 def test_battle_start_enrols_combatants_with_initiative(db_session, seed_with_party):

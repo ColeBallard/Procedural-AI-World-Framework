@@ -1,10 +1,15 @@
 import pytest
 from unittest.mock import MagicMock
 
-from app.orm import Character, Event, EventCharacter, NameLibrary
+from app.orm import (
+    Character, CharacterItem, CharacterSkill, Event, EventCharacter, Item,
+    NameLibrary, Skill,
+)
 from app.services.name_service import NameService
 from app.world_building.character_builder import CharacterBuilder
-from app.world_building.schemas import EventOut, MainCharacterOut
+from app.world_building.schemas import (
+    EventOut, ItemOut, MainCharacterItemsOut, MainCharacterOut, SkillOut,
+)
 
 
 @pytest.fixture
@@ -195,6 +200,63 @@ def test_create_main_character_keeps_llm_name_when_library_has_no_match(
 
     assert result["status"] == "success"
     assert builder.character_data['name'] == 'LLM_Name'
+
+
+def test_create_main_character_persists_skills(db_session, seed_in_db):
+    payload = MainCharacterOut(
+        name='Hero', gender=True, race='human',
+        skills=[
+            SkillOut(name='Swordsmanship', description='Wielding blades'),
+            SkillOut(name='Herbalism', description='Identifying plants'),
+        ],
+        statuses=[],
+    )
+    gpt = _stub_gpt_returning(payload)
+    builder = CharacterBuilder({"character_name": "Hero"}, seed_in_db.id,
+                               db_session, gpt)
+    result = builder.create_main_character()
+
+    assert result["status"] == "success"
+    mc_id = builder.character_data['id']
+    rows = (db_session.query(CharacterSkill)
+            .filter(CharacterSkill.character_id == mc_id)
+            .all())
+    names = sorted(row.skill.name for row in rows)
+    assert names == ['Herbalism', 'Swordsmanship']
+    assert all(row.level == 1 for row in rows)
+    assert {s['name'] for s in builder.character_data['skills']} == set(names)
+
+
+def test_create_main_character_items_persists_starter_inventory(
+        db_session, seed_in_db):
+    mc = Character(seed_id=seed_in_db.id, main_character=True, alive=True,
+                   name='Hero', race='Human', gender=True, level=1)
+    db_session.add(mc)
+    db_session.commit()
+
+    payload = MainCharacterItemsOut(items=[
+        ItemOut(name='Rations', description='Dried meat', type='consumable',
+                value=2.0, weight=0.5, quantity=3, condition=100.0),
+        ItemOut(name='Dagger', description='A short blade', type='weapon',
+                value=8.0, weight=1.0, quantity=1, condition=90.0),
+    ])
+    gpt = _stub_gpt_returning(payload)
+    builder = CharacterBuilder({"theme": "fantasy"}, seed_in_db.id,
+                               db_session, gpt)
+    builder.character_data = {'id': mc.id, 'name': 'Hero'}
+
+    result = builder.create_main_character_items()
+
+    assert result['status'] == 'success'
+    held = (db_session.query(CharacterItem)
+            .filter(CharacterItem.character_id == mc.id)
+            .all())
+    by_name = {row.item.name: row for row in held}
+    assert set(by_name) == {'Rations', 'Dagger'}
+    assert by_name['Rations'].quantity == 3
+    assert by_name['Dagger'].quantity == 1
+    assert db_session.query(Item).count() == 2
+    assert db_session.query(Skill).count() == 0
 
 
 # --------------------------------------------------------------------- #
