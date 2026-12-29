@@ -76,8 +76,7 @@ export default function App() {
             <img src="/favicon.svg" alt="" className="size-9 shrink-0" />
             <div className="min-w-0">
               <h1 className="truncate font-display text-sm tracking-[0.16em] text-gold-bright uppercase sm:text-base">
-                <span className="sm:hidden">RPG Generator</span>
-                <span className="hidden sm:inline">Procedural RPG Generator</span>
+                Procedural AI Worlds
               </h1>
             </div>
           </div>

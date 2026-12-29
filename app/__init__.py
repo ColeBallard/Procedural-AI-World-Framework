@@ -471,7 +471,7 @@ def createApp(*, testing=False, session_factory=None, config_overrides=None):
     load_dotenv()
 
     app = FastAPI(
-        title='Procedural RPG Generator',
+        title='Procedural AI World Framework',
         docs_url='/docs',
         redoc_url='/redoc',
         openapi_url='/openapi.json',

@@ -168,12 +168,12 @@ def openrouter_headers() -> dict[str, str]:
     referer = (
         os.getenv('OPENROUTER_HTTP_REFERER')
         or os.getenv('LLM_HTTP_REFERER')
-        or 'https://github.com/ColeBallard/Procedural-RPG-Generator'
+        or 'https://github.com/ColeBallard/Procedural-AI-World-Framework'
     )
     title = (
         os.getenv('OPENROUTER_X_TITLE')
         or os.getenv('LLM_APP_TITLE')
-        or 'Procedural RPG Generator'
+        or 'Procedural AI World Framework'
     )
     return {
         'HTTP-Referer': referer,

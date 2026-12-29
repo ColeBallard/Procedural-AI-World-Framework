@@ -1,6 +1,8 @@
-# Procedural RPG Generator
+# Procedural AI World Framework
 
 A personal FastAPI app for playing a procedurally generated, text-based RPG. Worlds, characters, quests, and turns are generated through any **OpenAI-compatible** AI provider, including OpenRouter, local models (Ollama, LM Studio), OpenAI, xAI, or a custom endpoint. Text-to-speech is optional: disable it, use the browser's Web Speech API, or connect ElevenLabs.
+
+The playable game is called **Procedural AI Worlds**. See the [project vision](docs/VISION.md) for current priorities and long-term goals.
 
 This is a hobby open-source project. Clone it, run it locally, and send a pull request if you want to help. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow.
 
@@ -36,8 +38,8 @@ Narrative generation talks to an OpenAI-compatible `/v1/chat/completions` endpoi
 ### 1. Clone and create a virtualenv
 
 ```bash
-git clone https://github.com/ColeBallard/Procedural-RPG-Generator.git
-cd Procedural-RPG-Generator
+git clone https://github.com/ColeBallard/Procedural-AI-World-Framework.git
+cd Procedural-AI-World-Framework
 
 python3.12 -m venv venv
 source venv/bin/activate   # Windows: venv\Scripts\activate
@@ -186,6 +188,8 @@ heroku stack:set heroku-26
 ```
 
 The root `package.json` pins Node 22 and runs `heroku-postbuild` (`cd frontend && npm ci --include=dev && npm run build`). `--include=dev` is required because Heroku sets `NODE_ENV=production` during the Node.js build, which would otherwise skip `typescript` and `vite`. FastAPI then serves `frontend/dist`. Attach JawsDB MySQL; `JAWSDB_URL` is enough for the release-phase `python -m scripts.app_setup` and the web dyno. Set `SECRET_KEY` (and `SESSION_COOKIE_SECURE=1` behind HTTPS).
+
+Pushes to `main` deploy to the Heroku app `procedural-game-narrative-gen` after the CI workflow (frontend and backend) succeeds. The **Deploy to Heroku** workflow can also be started manually on `main`. Pull requests are not deployed. Heroku git history has diverged, so the workflow uploads a source archive of the commit through the Platform API builds endpoint (`source_blob` version is the commit SHA) and waits for the build and release, including the release phase. Store the Heroku API key in the repository secret `HEROKU_API_KEY`.
 
 ## Tests
 
