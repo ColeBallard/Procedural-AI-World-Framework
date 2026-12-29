@@ -26,7 +26,7 @@ _FALLBACK_HTML = """<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Procedural RPG Generator</title>
+    <title>Procedural AI Worlds</title>
   </head>
   <body>
     <p>The React frontend has not been built yet. From the repository root:</p>

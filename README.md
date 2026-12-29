@@ -1,6 +1,8 @@
-# Procedural RPG Generator
+# Procedural AI World Framework
 
 A personal FastAPI app for playing a procedurally generated, text-based RPG. Worlds, characters, quests, and turns are generated through any **OpenAI-compatible** AI provider, including OpenRouter, local models (Ollama, LM Studio), OpenAI, xAI, or a custom endpoint. Text-to-speech is optional: disable it, use the browser's Web Speech API, or connect ElevenLabs.
+
+The playable game is called **Procedural AI Worlds**. See the [project vision](docs/VISION.md) for current priorities and long-term goals.
 
 This is a hobby open-source project. Clone it, run it locally, and send a pull request if you want to help. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow.
 
@@ -36,8 +38,8 @@ Narrative generation talks to an OpenAI-compatible `/v1/chat/completions` endpoi
 ### 1. Clone and create a virtualenv
 
 ```bash
-git clone https://github.com/ColeBallard/Procedural-RPG-Generator.git
-cd Procedural-RPG-Generator
+git clone https://github.com/ColeBallard/Procedural-AI-World-Framework.git
+cd Procedural-AI-World-Framework
 
 python3.12 -m venv venv
 source venv/bin/activate   # Windows: venv\Scripts\activate

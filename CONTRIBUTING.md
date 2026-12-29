@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking at Procedural RPG Generator. This is a personal open-source project; small, focused pull requests are the easiest to review.
+Thanks for looking at Procedural AI World Framework. This is a personal open-source project; small, focused pull requests are the easiest to review.
 
 ## Local setup
 

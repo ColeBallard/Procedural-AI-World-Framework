@@ -8,7 +8,7 @@ def test_root_serves_html(session_factory):
     assert resp.status_code == 200
     assert 'text/html' in (resp.headers.get('content-type') or '')
     body = resp.get_data(as_text=True)
-    assert 'Procedural RPG Generator' in body or 'root' in body
+    assert 'Procedural AI Worlds' in body or 'root' in body
 
 
 def test_docs_and_auth_survive_spa_fallback(session_factory):
