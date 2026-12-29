@@ -173,3 +173,18 @@ def test_to_meta_round_trip_keys():
                 'critical_success', 'critical_failure', 'rolls'):
         assert key in meta
     assert meta['kind'] == 'dice_check'
+
+
+def test_format_legacy_outcome_hides_roll_breakdown():
+    success = d.format_legacy_outcome(
+        {'success': True, 'd20': 18, 'dc': 15, 'total': 21},
+        '[Strength check vs DC 15] d20=18 + STR +3 = 21 -> SUCCESS',
+    )
+    failure = d.format_legacy_outcome(
+        {'success': False, 'd20': 2, 'dc': 15},
+        '[Strength check vs DC 15] d20=2 -> FAILURE',
+    )
+    assert success == 'The attempt succeeded.'
+    assert failure == 'The attempt failed.'
+    assert 'd20' not in success.lower()
+    assert 'DC' not in failure

@@ -1388,77 +1388,38 @@ def _default_ruling():
 
 
 def _resolve_check(db_session, seed_id, character, ruling, *,
-                   session_factory, current_turn):
-    """Roll the check the Arbiter asked for and persist Arbiter + dice transcript lines.
+                   session_factory, current_turn, rng=None):
+    """Resolve the Arbiter's check internally. No player-facing dice lines.
 
     Returns ``(check_result, transcript_entries)`` where ``check_result``
     is a ``CheckResult`` (or ``None`` when the ruling didn't ask for a
-    check) and ``transcript_entries`` is the JSON-friendly list of new
-    entries to surface to the frontend in the turn response.
+    check) and ``transcript_entries`` is always empty: randomness stays
+    behind the scenes and the narrator describes the outcome.
+    ``rng`` may be supplied by tests to pin success or failure.
     """
+    del db_session, seed_id, session_factory, current_turn
     entries = []
-    # Arbiter ruling line first so the player sees WHY a roll is happening
-    # before they see the dice land. Empty reasons are skipped.
-    reason = (ruling.reason or '').strip()
-    if reason:
-        arbiter_entry = transcript_service.add_entry(
-            session_factory, seed_id,
-            transcript_service.KIND_ARBITER, reason,
-            turn=current_turn, speaker='Arbiter',
-            meta={
-                'requires_check': bool(ruling.requires_check),
-                'ability': ruling.ability or 'strength',
-                'dc': int(ruling.dc) if ruling.dc is not None else 10,
-                'proficient': bool(ruling.proficient),
-                'advantage': bool(ruling.advantage),
-                'disadvantage': bool(ruling.disadvantage),
-                'time_cost_minutes': int(ruling.time_cost_minutes or 0),
-            },
-        )
-        if arbiter_entry is not None:
-            entries.append({
-                'id': arbiter_entry.id,
-                'kind': transcript_service.KIND_ARBITER,
-                'speaker': 'Arbiter',
-                'text': reason,
-            })
     if not ruling.requires_check or character is None:
         return None, entries
 
+    reason = (ruling.reason or '').strip()
     result = dice_service.perform_check(
         character, ruling.ability or 'strength',
         ruling.dc if ruling.dc is not None else 10,
         proficient=ruling.proficient,
         advantage=ruling.advantage, disadvantage=ruling.disadvantage,
-        description=reason,
+        rng=rng, description=reason,
     )
-    line = dice_service.format_check(result)
-    dice_entry = transcript_service.add_entry(
-        session_factory, seed_id,
-        transcript_service.KIND_DICE, line,
-        turn=current_turn, speaker='Arbiter',
-        meta=result.to_meta(),
-    )
-    if dice_entry is not None:
-        entries.append({
-            'id': dice_entry.id,
-            'kind': transcript_service.KIND_DICE,
-            'speaker': 'Arbiter',
-            'text': line,
-            # Forward the structured roll so the frontend can flash the
-            # d20 overlay with the actual face / verdict / colour ramp
-            # without having to re-parse ``line``.
-            'meta': result.to_meta(),
-        })
     return result, entries
 
 
 def _format_arbiter_outcome(ruling, check_result):
-    """Render the Arbiter ruling + dice verdict as a short brief for the narrator.
+    """Render the resolved outcome as a short brief for the narrator.
 
     Kept terse so the narration prompt stays cheap. The narrator reads
     this and is instructed to honour the verdict verbatim -- no second
-    rolls, no overturning a failure into a success.
+    rolls, no overturning a failure into a success. The brief never
+    names a die face, roll total, or difficulty number.
     """
     if ruling is None:
         return ('No check required; the action proceeds as declared. '
@@ -1469,21 +1430,22 @@ def _format_arbiter_outcome(ruling, check_result):
         return ('No check required; the action proceeds as declared'
                 f'{cost_bit}. Narrate the outcome as a routine success.')
     bits = [
-        f"Ability: {check_result.ability.title()}",
-        f"DC: {check_result.dc}",
-        f"d20: {check_result.raw_d20}",
-        f"Total: {check_result.total}",
+        f"Relevant ability: {check_result.ability.title()}",
     ]
     if check_result.critical_success:
-        verdict = 'CRITICAL SUCCESS -- describe an unusually clean, lucky outcome.'
+        verdict = ('SUCCESS -- describe an unusually clean, lucky outcome. '
+                   'Do not mention dice, rolls, or difficulty numbers.')
     elif check_result.critical_failure:
-        verdict = ('CRITICAL FAILURE -- describe a notably bad outcome '
-                   '(complication, fumble, or worse).')
+        verdict = ('FAILURE -- describe a notably bad outcome '
+                   '(complication, fumble, or worse). Do not mention dice, '
+                   'rolls, or difficulty numbers.')
     elif check_result.success:
-        verdict = 'SUCCESS -- the action lands as intended.'
+        verdict = ('SUCCESS -- the action lands as intended. '
+                   'Do not mention dice, rolls, or difficulty numbers.')
     else:
         verdict = ('FAILURE -- the action does not work; describe the '
-                   'attempt and the consequence, but do NOT claim success.')
+                   'attempt and the consequence, but do NOT claim success. '
+                   'Do not mention dice, rolls, or difficulty numbers.')
     cost = int(ruling.time_cost_minutes or 0)
     if cost:
         bits.append(f"Time elapsed: ~{cost} minutes")
@@ -1551,12 +1513,11 @@ def _execute_turn(seed_id, action, seed_data='', *, gpt_service=None,
             gpt_service = _make_gpt_service()
 
         # Phase 3: Arbiter adjudication runs FIRST. The Arbiter picks an
-        # ability + DC + time cost, the substrate rolls the dice
-        # deterministically, and the verdict is then handed to the narrator
-        # so the prose always matches the mechanical result. Both the
-        # Arbiter ruling line and the dice roll land in the transcript ahead
-        # of the narration so the player sees them in the order they happened.
-        _emit_turn_progress(progress, 'The Arbiter is weighing your action…')
+        # ability + DC + time cost, the substrate resolves the check
+        # internally, and the verdict is then handed to the narrator
+        # so the prose always matches the mechanical result. Dice faces
+        # and difficulty numbers stay out of the player-facing transcript.
+        _emit_turn_progress(progress, 'Weighing your action…')
         ruling, ruling_err = _arbiter_adjudicate(gpt_service, context)
         if ruling_err:
             current_app.logger.warning(
@@ -1570,10 +1531,16 @@ def _execute_turn(seed_id, action, seed_data='', *, gpt_service=None,
             .first()
         )
         if ruling.requires_check:
-            _emit_turn_progress(progress, 'Rolling the dice…')
+            _emit_turn_progress(progress, 'Resolving the outcome…')
+        check_rng = None
+        try:
+            check_rng = current_app.config.get('CHECK_RNG')
+        except Exception:
+            check_rng = None
         check_result, arbiter_entries = _resolve_check(
             db_session, seed_id, main_character, ruling,
             session_factory=session_factory, current_turn=turn,
+            rng=check_rng,
         )
         context['arbiter_outcome'] = _format_arbiter_outcome(ruling, check_result)
 
@@ -1591,8 +1558,7 @@ def _execute_turn(seed_id, action, seed_data='', *, gpt_service=None,
                     'message': 'Narration failed: invalid LLM payload.'}, 502
 
         narration = (turn_payload.narration or '').strip()
-        # Arbiter ruling + dice entries come first so they precede the
-        # narration in the transcript order the frontend renders.
+        # Hidden resolution produces no player-facing arbiter/dice lines.
         entries = list(arbiter_entries)
 
         # 1) Newly introduced characters land first so dialogue lines that
@@ -1883,7 +1849,7 @@ def submit_turn_stream(seed_id: int):
                 'data: '
                 + json.dumps({
                     'type': 'progress',
-                    'message': 'The Arbiter is weighing your action…',
+                    'message': 'Weighing your action…',
                 })
                 + '\n\n'
             )

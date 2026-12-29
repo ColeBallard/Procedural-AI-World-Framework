@@ -29,11 +29,11 @@ KIND_DIALOGUE = 'dialogue'
 KIND_COMBAT = 'combat'
 KIND_SYSTEM = 'system'
 KIND_QUEST = 'quest'
-# Player-visible dice rolls (skill checks, saving throws). ``meta`` carries
-# the structured CheckResult (see app/services/dice_service.py).
+# Legacy dice rows from older saves (skill checks, saving throws). New
+# turns keep the check internal and do not write this kind. ``meta`` may
+# still carry a structured CheckResult from previously recorded play.
 KIND_DICE = 'dice'
-# Arbiter ruling line that precedes a dice roll: which ability, the DC,
-# and a short rationale. Lets the player see why the check is being asked.
+# Legacy Arbiter ruling lines that used to precede a visible dice roll.
 KIND_ARBITER = 'arbiter'
 
 
@@ -127,12 +127,31 @@ def list_for_seed(session, seed_id):
 
 
 def _serialise(entry):
+    meta = json.loads(entry.meta) if entry.meta else None
+    text = entry.text
+    speaker = entry.speaker
+    kind = entry.kind
+    # Previously recorded dice rows still load, but the player sees a
+    # short outcome line instead of the original roll breakdown.
+    if kind == KIND_DICE:
+        from app.services.dice_service import format_legacy_outcome
+        text = format_legacy_outcome(meta, text)
+        success = None
+        if isinstance(meta, dict) and 'success' in meta:
+            success = bool(meta.get('success'))
+        meta = {'kind': 'legacy_outcome', 'success': success}
+        speaker = speaker or 'Narrator'
+    elif kind == KIND_ARBITER:
+        # Old Arbiter lines often named a difficulty check. Keep the
+        # row so saves load, but present a generic beat without DCs.
+        text = 'The situation called for a careful attempt.'
+        meta = {'kind': 'legacy_arbiter'}
     return {
         'id': entry.id,
         'turn': entry.turn,
-        'kind': entry.kind,
-        'speaker': entry.speaker,
-        'text': entry.text,
-        'meta': json.loads(entry.meta) if entry.meta else None,
+        'kind': kind,
+        'speaker': speaker,
+        'text': text,
+        'meta': meta,
         'created_at': entry.created_at.isoformat() if entry.created_at else None,
     }

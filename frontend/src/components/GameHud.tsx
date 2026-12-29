@@ -4,7 +4,6 @@ import { Tabs } from 'radix-ui'
 import {
   Backpack,
   Clock3,
-  Dices,
   Map,
   Pause,
   Play,
@@ -67,7 +66,6 @@ export function GameHud({ seedId, seedData, building, ttsProvider, elevenLabsRea
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<string[]>([])
-  const [dice, setDice] = useState<Record<string, unknown> | null>(null)
   const [leftTab, setLeftTab] = useState<'map' | 'places' | 'folk' | 'quests'>('map')
   const [mobilePane, setMobilePane] = useState<'world' | 'chronicle' | 'hero'>('chronicle')
   const logRef = useRef<HTMLDivElement | null>(null)
@@ -81,7 +79,34 @@ export function GameHud({ seedId, seedData, building, ttsProvider, elevenLabsRea
   )
 
   function storyTranscript(entries: TranscriptEntry[] | undefined) {
-    return (entries || []).filter((entry) => entry.kind !== 'world_building')
+    return (entries || [])
+      .filter((entry) => entry.kind !== 'world_building')
+      .map((entry) => presentTranscriptEntry(entry))
+  }
+
+  function presentTranscriptEntry(entry: TranscriptEntry): TranscriptEntry {
+    if (entry.kind === 'dice') {
+      const metaSuccess = entry.meta && typeof entry.meta === 'object'
+        ? (entry.meta as { success?: unknown }).success
+        : undefined
+      const success = typeof metaSuccess === 'boolean'
+        ? metaSuccess
+        : /success/i.test(entry.text) && !/fail/i.test(entry.text)
+      return {
+        ...entry,
+        speaker: entry.speaker || 'Narrator',
+        text: success ? 'The attempt succeeded.' : 'The attempt failed.',
+        meta: { kind: 'legacy_outcome', success },
+      }
+    }
+    if (entry.kind === 'arbiter') {
+      return {
+        ...entry,
+        text: 'The situation called for a careful attempt.',
+        meta: { kind: 'legacy_arbiter' },
+      }
+    }
+    return entry
   }
 
   async function loadSuggestions() {
@@ -168,13 +193,10 @@ export function GameHud({ seedId, seedData, building, ttsProvider, elevenLabsRea
 
   function appendEntries(entries: TranscriptEntry[] | undefined) {
     if (!entries?.length) return
-    setTranscript((current) => [...current, ...entries])
-    for (const entry of entries) {
-      if (entry.kind === 'dice' && entry.meta) setDice(entry.meta)
+    const presented = entries.map((entry) => presentTranscriptEntry(entry))
+    setTranscript((current) => [...current, ...presented])
+    for (const entry of presented) {
       tts.enqueue(seedId, entry)
-    }
-    if (dice) {
-      window.setTimeout(() => setDice(null), 1400)
     }
   }
 
@@ -183,7 +205,7 @@ export function GameHud({ seedId, seedData, building, ttsProvider, elevenLabsRea
     if (!trimmed || busy) return
     setBusy(true)
     setError('')
-    setProgress(['The Arbiter is weighing your action…'])
+    setProgress(['Weighing your action…'])
     try {
       const result = await api.streamTurn(seedId, trimmed, (event) => {
         if (event.type === 'progress' && event.message) {
@@ -440,7 +462,7 @@ export function GameHud({ seedId, seedData, building, ttsProvider, elevenLabsRea
             onClick={() => void submitAction()}
             disabled={busy || !action.trim() || !world?.main_character}
           >
-            {busy ? 'The Arbiter is weighing…' : 'Submit action'}
+            {busy ? 'Resolving…' : 'Submit action'}
           </Button>
         </div>
       )}
@@ -502,29 +524,6 @@ export function GameHud({ seedId, seedData, building, ttsProvider, elevenLabsRea
           ))}
         </nav>
       </div>
-
-      <AnimatePresence>
-        {dice && (
-          <motion.div
-            className="pointer-events-none fixed inset-0 z-40 grid place-items-center bg-black/25"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              className="min-w-[220px] rounded-2xl border border-gold bg-panel px-5 py-4 text-center shadow-2xl"
-            >
-              <Dices className="mx-auto mb-1 size-5 text-gold" />
-              <div className="font-display text-4xl text-gold-bright">{String(dice.d20 ?? '?')}</div>
-              <div className="mt-1 text-sm">{String(dice.ability || 'check')} vs DC {String(dice.dc ?? '?')}</div>
-              <div className="text-sm text-muted">Total {String(dice.total ?? '?')}</div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   )
 }
