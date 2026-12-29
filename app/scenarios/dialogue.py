@@ -270,9 +270,26 @@ class DialogueHandler(ScenarioHandler):
         )
         if ci is None:
             return False, "You don't carry that item."
-        ci.character_id = target.id
-        ci.updated_at = datetime.datetime.now()
-        db_session.add(ci)
+        owned = int(ci.quantity or 1)
+        now = datetime.datetime.now()
+        if owned > 1:
+            # Gift one unit from a stack, matching trade's partial transfer.
+            ci.quantity = owned - 1
+            ci.updated_at = now
+            db_session.add(ci)
+            db_session.add(CharacterItem(
+                seed_id=ci.seed_id,
+                character_id=target.id,
+                item_id=ci.item_id,
+                quantity=1,
+                condition=ci.condition,
+                created_at=now,
+                updated_at=now,
+            ))
+        else:
+            ci.character_id = target.id
+            ci.updated_at = now
+            db_session.add(ci)
         db_session.flush()
         item_name = ci.item.name if ci.item else 'a gift'
         return True, f"You hand over {item_name}."
